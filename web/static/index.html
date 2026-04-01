@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>实时音频降噪系统</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      gap: 1rem;
+    }
+
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 640px;
+    }
+
+    .header { margin-bottom: 1.75rem; }
+    .header h1 { font-size: 1.4rem; font-weight: 700; color: #58a6ff; }
+    .header p  { font-size: 0.8rem; color: #8b949e; margin-top: 0.2rem; }
+
+    /* Model selector */
+    .model-row { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .model-btn {
+      flex: 1; padding: 0.45rem 0.5rem;
+      border: 1px solid #30363d; border-radius: 8px;
+      background: #0d1117; color: #8b949e;
+      font-size: 0.78rem; font-weight: 500; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .model-btn:hover { border-color: #58a6ff; color: #c9d1d9; }
+    .model-btn.active { border-color: #58a6ff; color: #58a6ff; background: #0c2d6b; }
+
+    /* Meters */
+    .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.25rem; }
+    .meter-label { font-size: 0.72rem; color: #8b949e; margin-bottom: 0.3rem; }
+    .meter-track { height: 7px; background: #21262d; border-radius: 4px; overflow: hidden; }
+    .meter-fill { height: 100%; width: 0%; border-radius: 4px; transition: width 0.04s linear; }
+    .meter-fill.inp { background: linear-gradient(90deg, #3fb950, #d29922, #f85149); }
+    .meter-fill.out { background: linear-gradient(90deg, #58a6ff, #79c0ff); }
+
+    /* Waveform */
+    canvas {
+      display: block; width: 100%; height: 72px;
+      background: #0d1117; border: 1px solid #21262d;
+      border-radius: 8px; margin-bottom: 1.25rem;
+    }
+
+    /* Stats */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin-bottom: 1.25rem; }
+    .stat { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 0.6rem 0.5rem; text-align: center; }
+    .stat-val { font-size: 1.05rem; font-weight: 600; color: #58a6ff; line-height: 1; }
+    .stat-lbl { font-size: 0.65rem; color: #8b949e; margin-top: 0.25rem; }
+
+    .btn {
+      width: 100%; padding: 0.85rem; border: none; border-radius: 10px;
+      font-size: 0.95rem; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+      margin-bottom: 0.9rem;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary       { background: #1f6feb; color: #fff; }
+    .btn-primary:hover { background: #388bfd; }
+    .btn-danger        { background: #b91c1c; color: #fff; animation: blink 2s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.75} }
+
+    /* Recording progress */
+    #recProgress {
+      display: none; align-items: center; gap: 0.75rem;
+      background: #0d1117; border: 1px solid #30363d;
+      border-radius: 8px; padding: 0.6rem 0.85rem;
+      margin-bottom: 0.9rem; font-size: 0.8rem; color: #8b949e;
+    }
+    .prog-track { flex: 1; height: 5px; background: #21262d; border-radius: 3px; overflow: hidden; }
+    .prog-fill  { height: 100%; width: 0%; background: #f85149; border-radius: 3px; transition: width 0.2s linear; }
+
+    /* Comparison panel */
+    #cmpPanel {
+      display: none;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-top: 1rem;
+      width: 100%;
+      max-width: 640px;
+    }
+    #cmpPanel h2 { font-size: 0.9rem; font-weight: 600; color: #8b949e; margin-bottom: 1rem; }
+    .cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .cmp-item h3 { font-size: 0.78rem; font-weight: 600; margin-bottom: 0.5rem; }
+    .cmp-item.noisy  h3 { color: #f85149; }
+    .cmp-item.clean  h3 { color: #58a6ff; }
+    .cmp-item audio  { width: 100%; border-radius: 6px; }
+    .cmp-item .dl-link {
+      display: inline-block; margin-top: 0.4rem;
+      font-size: 0.72rem; color: #8b949e; text-decoration: none;
+    }
+    .cmp-item .dl-link:hover { color: #c9d1d9; }
+    .cmp-meta { font-size: 0.72rem; color: #8b949e; margin-top: 0.9rem; }
+
+    /* Drop zone */
+    #dropZone {
+      border: 2px dashed #30363d; border-radius: 10px;
+      padding: 1.5rem; text-align: center; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    #dropZone.drag-over { border-color: #58a6ff; background: #0c2d6b33; }
+    .drop-content p { font-size: .85rem; color: #c9d1d9; margin: .3rem 0; }
+
+    /* Status bar */
+    .status-bar {
+      display: flex; align-items: center; gap: 0.5rem;
+      margin-top: 0.5rem; font-size: 0.78rem; color: #8b949e;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #30363d; flex-shrink: 0; }
+    .dot.ok   { background: #3fb950; }
+    .dot.err  { background: #f85149; }
+    .dot.busy { background: #d29922; animation: blink 1s infinite; }
+  </style>
+</head>
+<body>
+
+<!-- ── Main card ──────────────────────────────────────────── -->
+<div class="card">
+  <div class="header">
+    <h1>🎙 实时音频降噪系统</h1>
+    <p>Real-time Speech Enhancement · DeepFilterNet3 / RNNoise / FullSubNet · 48 kHz</p>
+  </div>
+
+  <div class="model-row">
+    <button class="model-btn active" data-model="deepfilter"  onclick="pickModel(this)">DeepFilterNet3</button>
+    <button class="model-btn"        data-model="rnnoise"     onclick="pickModel(this)">RNNoise</button>
+    <button class="model-btn"        data-model="fullsubnet"  onclick="pickModel(this)">FullSubNet</button>
+    <button class="model-btn"        data-model="passthrough" onclick="pickModel(this)">Passthrough</button>
+  </div>
+
+  <div class="meters">
+    <div>
+      <div class="meter-label">输入（含噪声）</div>
+      <div class="meter-track"><div class="meter-fill inp" id="mIn"></div></div>
+    </div>
+    <div>
+      <div class="meter-label">输出（降噪后）</div>
+      <div class="meter-track"><div class="meter-fill out" id="mOut"></div></div>
+    </div>
+  </div>
+
+  <canvas id="cvs" width="600" height="72"></canvas>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-val" id="sFrames">0</div><div class="stat-lbl">帧数</div></div>
+    <div class="stat"><div class="stat-val" id="sLatency">—</div><div class="stat-lbl">延迟 ms</div></div>
+    <div class="stat"><div class="stat-val" id="sSR">48k</div><div class="stat-lbl">采样率</div></div>
+    <div class="stat"><div class="stat-val" id="sModel">—</div><div class="stat-lbl">模型</div></div>
+  </div>
+
+  <!-- Start button -->
+  <button class="btn btn-primary" id="btnStart" onclick="toggle()">🎙 开始降噪</button>
+
+  <!-- Recording progress (shown while running) -->
+  <div id="recProgress">
+    <span id="recLabel">● 录制中</span>
+    <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+    <span id="recTime">0s</span>
+  </div>
+
+  <div class="status-bar">
+    <div class="dot" id="dot"></div>
+    <span id="statusTxt">未连接</span>
+  </div>
+</div>
+
+<!-- ── File upload panel ─────────────────────────────────── -->
+<div class="card" id="uploadPanel">
+  <h2 style="font-size:.9rem;font-weight:600;color:#8b949e;margin-bottom:1rem;">📁 文件降噪（上传对比）</h2>
+
+  <div class="model-row" id="uploadModelRow">
+    <button class="model-btn active" data-model="deepfilter"  onclick="pickUploadModel(this)">DeepFilterNet3</button>
+    <button class="model-btn"        data-model="rnnoise"     onclick="pickUploadModel(this)">RNNoise</button>
+    <button class="model-btn"        data-model="fullsubnet"  onclick="pickUploadModel(this)">FullSubNet</button>
+    <button class="model-btn"        data-model="passthrough" onclick="pickUploadModel(this)">Passthrough</button>
+  </div>
+
+  <!-- Drop zone -->
+  <div id="dropZone"
+    ondragover="event.preventDefault();this.classList.add('drag-over')"
+    ondragleave="this.classList.remove('drag-over')"
+    ondrop="onDrop(event)">
+    <input type="file" id="fileInput" accept="audio/*" style="display:none" onchange="onFileSelect(event)">
+    <div class="drop-content">
+      <span style="font-size:2rem">🎵</span>
+      <p>拖拽音频文件到此处</p>
+      <p style="color:#8b949e;font-size:.75rem">或</p>
+      <button class="btn btn-primary" style="width:auto;padding:.5rem 1.5rem;margin:0;font-size:.85rem"
+              onclick="document.getElementById('fileInput').click()">
+        选择文件
+      </button>
+      <p id="uploadFileName" style="color:#8b949e;font-size:.75rem;margin-top:.5rem"></p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="btnDenoise" onclick="denoiseFile()"
+          style="margin-top:.9rem" disabled>
+    ⚡ 开始降噪
+  </button>
+
+  <!-- Upload progress -->
+  <div id="uploadProgress" style="display:none;margin-top:.75rem">
+    <div class="prog-track"><div class="prog-fill" id="uploadBar" style="background:#3fb950"></div></div>
+    <p style="font-size:.75rem;color:#8b949e;margin-top:.4rem" id="uploadStatus">处理中…</p>
+  </div>
+
+  <!-- Upload result -->
+  <div id="uploadResult" style="display:none;margin-top:1rem">
+    <div class="cmp-grid">
+      <div class="cmp-item noisy">
+        <h3>🔴 原始文件</h3>
+        <audio id="uploadAudioIn" controls></audio>
+        <a class="dl-link" id="uploadDlIn" download>⬇ 下载原始</a>
+      </div>
+      <div class="cmp-item clean">
+        <h3>🔵 降噪后</h3>
+        <audio id="uploadAudioOut" controls></audio>
+        <a class="dl-link" id="uploadDlOut" download>⬇ 下载降噪</a>
+      </div>
+    </div>
+    <p class="cmp-meta" id="uploadMeta"></p>
+  </div>
+</div>
+
+<!-- ── Comparison panel ───────────────────────────────────── -->
+<div class="card" id="cmpPanel">
+  <h2>📊 录制对比</h2>
+  <div class="cmp-grid">
+    <div class="cmp-item noisy">
+      <h3>🔴 输入 — 含噪声</h3>
+      <audio id="audioIn" controls></audio>
+      <a class="dl-link" id="dlIn" download="input_noisy.wav">⬇ 下载 WAV</a>
+    </div>
+    <div class="cmp-item clean">
+      <h3>🔵 输出 — 降噪后</h3>
+      <audio id="audioOut" controls></audio>
+      <a class="dl-link" id="dlOut" download="output_enhanced.wav">⬇ 下载 WAV</a>
+    </div>
+  </div>
+  <p class="cmp-meta" id="cmpMeta"></p>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────
+let audioCtx = null, worklet = null, ws = null, stream = null;
+let running = false, selectedModel = 'deepfilter';
+let frames = 0, nextPlay = 0, tSend = 0;
+let inWave = new Float32Array(512), outWave = new Float32Array(512), showOut = false;
+
+// Recording (auto-starts with pipeline)
+let recInChunks = [], recOutChunks = [];
+let recStartTime = 0, recTimer = null;
+
+// ── Waveform ──────────────────────────────────────────────────
+const cvs = document.getElementById('cvs');
+const ctx = cvs.getContext('2d');
+
+function drawWave() {
+  const W = cvs.width, H = cvs.height;
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(0, 0, W, H);
+  const data  = showOut ? outWave : inWave;
+  const color = showOut ? '#58a6ff' : '#3fb950';
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  const step = W / data.length;
+  for (let i = 0; i < data.length; i++) {
+    const x = i * step, y = H / 2 + data[i] * H * 0.42;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = color + 'cc'; ctx.font = '10px monospace';
+  ctx.fillText(showOut ? '▶ OUTPUT (enhanced)' : '● INPUT  (noisy)', 8, 14);
+  requestAnimationFrame(drawWave);
+}
+drawWave();
+
+// ── Helpers ───────────────────────────────────────────────────
+const rms = a => Math.sqrt(a.reduce((s,x) => s+x*x, 0) / a.length);
+
+function downsample(arr, n) {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = arr[Math.floor(i * arr.length / n)];
+  return out;
+}
+
+function setStatus(txt, state) {
+  document.getElementById('statusTxt').textContent = txt;
+  document.getElementById('dot').className = 'dot' + (state ? ' '+state : '');
+}
+
+function pickModel(btn) {
+  document.querySelectorAll('.model-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  selectedModel = btn.dataset.model;
+  if (running) stop().then(start);
+}
+
+// ── WAV encoder (Float32 → 16-bit PCM WAV) ───────────────────
+function float32ToWav(samples, sr) {
+  const n   = samples.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v   = new DataView(buf);
+  const wr  = (o, s) => { for (let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  wr(0,'RIFF'); v.setUint32(4, 36+n*2, true);
+  wr(8,'WAVE'); wr(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true);
+  v.setUint16(32,2,true);  v.setUint16(34,16,true);
+  wr(36,'data'); v.setUint32(40,n*2,true);
+  for (let i=0; i<n; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i*2, s * 0x7FFF, true);
+  }
+  return new Blob([buf], {type:'audio/wav'});
+}
+
+function chunksToWav(chunks, sr) {
+  const total = chunks.reduce((s,c) => s+c.length, 0);
+  const all   = new Float32Array(total);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.length; }
+  return float32ToWav(all, sr);
+}
+
+// ── Recording (auto, tied to pipeline start/stop) ─────────────
+function startRec() {
+  recInChunks = []; recOutChunks = [];
+  recStartTime = performance.now();
+  document.getElementById('recProgress').style.display = 'flex';
+  document.getElementById('cmpPanel').style.display = 'none';
+
+  recTimer = setInterval(() => {
+    const elapsed = (performance.now() - recStartTime) / 1000;
+    document.getElementById('recTime').textContent  = elapsed.toFixed(0) + 's';
+    document.getElementById('progFill').style.width = (elapsed / 3600 * 100) + '%'; // no hard cap
+  }, 500);
+}
+
+function saveRec() {
+  clearInterval(recTimer);
+  document.getElementById('recProgress').style.display = 'none';
+  if (recInChunks.length === 0) return;
+
+  const sr     = 48000;
+  const dur    = (recInChunks.reduce((s,c)=>s+c.length,0) / sr).toFixed(1);
+  const inUrl  = URL.createObjectURL(chunksToWav(recInChunks,  sr));
+  const outUrl = URL.createObjectURL(chunksToWav(recOutChunks, sr));
+
+  document.getElementById('audioIn').src  = inUrl;
+  document.getElementById('audioOut').src = outUrl;
+  document.getElementById('dlIn').href    = inUrl;
+  document.getElementById('dlOut').href   = outUrl;
+  document.getElementById('cmpMeta').textContent =
+    `录制时长: ${dur}s · 模型: ${selectedModel} · 采样率: ${sr} Hz`;
+  document.getElementById('cmpPanel').style.display = 'block';
+  document.getElementById('cmpPanel').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ── File upload denoise ───────────────────────────────────────
+let uploadModel = 'deepfilter';
+let selectedFile = null;
+
+function pickUploadModel(btn) {
+  document.querySelectorAll('#uploadModelRow .model-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  uploadModel = btn.dataset.model;
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) setUploadFile(f);
+}
+
+function onFileSelect(e) {
+  const f = e.target.files[0];
+  if (f) setUploadFile(f);
+}
+
+function setUploadFile(f) {
+  selectedFile = f;
+  document.getElementById('uploadFileName').textContent = f.name;
+  document.getElementById('btnDenoise').disabled = false;
+  document.getElementById('uploadResult').style.display = 'none';
+  // Preview original
+  const url = URL.createObjectURL(f);
+  document.getElementById('uploadAudioIn').src = url;
+  document.getElementById('uploadDlIn').href = url;
+  document.getElementById('uploadDlIn').download = f.name;
+}
+
+async function denoiseFile() {
+  if (!selectedFile) return;
+  const btn = document.getElementById('btnDenoise');
+  btn.disabled = true;
+
+  document.getElementById('uploadProgress').style.display = 'block';
+  document.getElementById('uploadResult').style.display = 'none';
+  document.getElementById('uploadStatus').textContent = '上传并处理中…';
+
+  // Animate progress bar (indeterminate)
+  let pct = 0;
+  const bar = document.getElementById('uploadBar');
+  bar.style.width = '0%';
+  const tick = setInterval(() => {
+    pct = Math.min(pct + 2, 90);
+    bar.style.width = pct + '%';
+  }, 200);
+
+  try {
+    const form = new FormData();
+    form.append('file',  selectedFile, selectedFile.name);
+    form.append('model', uploadModel);
+
+    const t0  = performance.now();
+    const res = await fetch('/denoise', { method: 'POST', body: form });
+
+    if (!res.ok) throw new Error(`服务器错误 ${res.status}`);
+
+    const blob    = await res.blob();
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    const outName = selectedFile.name.replace(/\.[^.]+$/, '') + `_denoised_${uploadModel}.wav`;
+    const outUrl  = URL.createObjectURL(blob);
+
+    clearInterval(tick);
+    bar.style.width = '100%';
+
+    document.getElementById('uploadAudioOut').src  = outUrl;
+    document.getElementById('uploadDlOut').href    = outUrl;
+    document.getElementById('uploadDlOut').download = outName;
+    document.getElementById('uploadMeta').textContent =
+      `耗时: ${elapsed}s · 模型: ${uploadModel} · 文件: ${selectedFile.name}`;
+    document.getElementById('uploadResult').style.display = 'block';
+    document.getElementById('uploadStatus').textContent = '✅ 完成';
+
+  } catch (err) {
+    clearInterval(tick);
+    document.getElementById('uploadStatus').textContent = '❌ ' + err.message;
+    console.error(err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Start pipeline ────────────────────────────────────────────
+async function toggle() { running ? await stop() : await start(); }
+
+async function start() {
+  const btn = document.getElementById('btnStart');
+  btn.disabled = true;
+  setStatus('请求麦克风权限…', 'busy');
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { sampleRate:48000, channelCount:1,
+               echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+    });
+
+    audioCtx = new AudioContext({ sampleRate: 48000 });
+    if (audioCtx.sampleRate !== 48000)
+      document.getElementById('sSR').textContent = (audioCtx.sampleRate/1000).toFixed(1)+'k';
+
+    await audioCtx.audioWorklet.addModule('/static/audio-worklet.js');
+    const src = audioCtx.createMediaStreamSource(stream);
+    worklet   = new AudioWorkletNode(audioCtx, 'capture-processor');
+    src.connect(worklet);
+    // do NOT connect worklet → destination (avoid feedback)
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/audio?model=${selectedModel}`);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => {
+      setStatus(`已连接 · ${selectedModel}`, 'ok');
+      document.getElementById('sModel').textContent =
+        ({deepfilter:'DF3', rnnoise:'RNN', fullsubnet:'FSN', passthrough:'Pass'})[selectedModel];
+      running = true;
+      btn.textContent = '⏹ 停止降噪';
+      btn.className   = 'btn btn-danger';
+      btn.disabled    = false;
+      startRec();   // auto-start recording
+    };
+
+    ws.onclose = () => { setStatus('连接断开','err'); if(running) stop(); };
+    ws.onerror = ()  => setStatus('连接错误','err');
+
+    // Capture input PCM → send to server & record
+    worklet.port.onmessage = ({ data: pcm }) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      tSend = performance.now();
+      ws.send(pcm.buffer);
+
+      // Meter + waveform
+      document.getElementById('mIn').style.width = Math.min(rms(pcm)*600,100)+'%';
+      inWave = downsample(pcm, 512);
+
+      // Record input
+      if (running) recInChunks.push(pcm.slice());
+    };
+
+    // Receive enhanced PCM → schedule playback & record
+    ws.onmessage = ({ data: raw }) => {
+      const pcm = new Float32Array(raw);
+      const lat = (performance.now() - tSend).toFixed(0);
+
+      frames += Math.round(pcm.length / 480);
+      document.getElementById('sFrames').textContent  = frames;
+      document.getElementById('sLatency').textContent = lat;
+
+      // Meter + waveform
+      document.getElementById('mOut').style.width = Math.min(rms(pcm)*600,100)+'%';
+      outWave = downsample(pcm, 512);
+      showOut = true;
+
+      // Record output
+      if (running) recOutChunks.push(pcm.slice());
+
+      // Schedule playback
+      const buf  = audioCtx.createBuffer(1, pcm.length, audioCtx.sampleRate);
+      buf.getChannelData(0).set(pcm);
+      const node = audioCtx.createBufferSource();
+      node.buffer = buf;
+      node.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      if (nextPlay > now + 0.5) nextPlay = now + 0.08;
+      nextPlay = Math.max(nextPlay, now + 0.08);
+      node.start(nextPlay);
+      nextPlay += buf.duration;
+    };
+
+  } catch (err) {
+    setStatus('错误: '+err.message, 'err');
+    btn.disabled = false; btn.textContent = '🎙 开始降噪'; btn.className = 'btn btn-primary';
+    console.error(err);
+  }
+}
+
+// ── Stop pipeline ─────────────────────────────────────────────
+async function stop() {
+  running = false; showOut = false;
+  saveRec();   // auto-save recording
+
+  worklet?.disconnect(); worklet = null;
+  ws?.close();           ws = null;
+  stream?.getTracks().forEach(t => t.stop()); stream = null;
+  if (audioCtx) { await audioCtx.close(); audioCtx = null; }
+
+  frames = 0; nextPlay = 0;
+  ['sFrames','sLatency','sModel'].forEach(id => document.getElementById(id).textContent = '—');
+  document.getElementById('sSR').textContent = '48k';
+  document.getElementById('mIn').style.width = '0%';
+  document.getElementById('mOut').style.width = '0%';
+
+  const btn = document.getElementById('btnStart');
+  btn.textContent = '🎙 开始降噪'; btn.className = 'btn btn-primary'; btn.disabled = false;
+  setStatus('已停止', '');
+}
+</script>
+</body>
+</html>

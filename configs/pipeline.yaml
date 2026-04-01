@@ -1,0 +1,17 @@
+pipeline:
+  sample_rate: 48000
+  channels: 1
+  frame_size: 480        # 10ms at 48kHz
+  buffer_frames: 3       # look-ahead frames
+  input_device: null     # null = default; or device name/index
+  output_device: null
+  model: deepfilter      # deepfilter | rnnoise | fullsubnet | passthrough
+
+audio:
+  monitor_source: "auto_null.monitor"   # PulseAudio monitor
+  virtual_sink: "denoised"
+
+evaluation:
+  test_set_dir: "data/test"
+  results_dir: "results"
+  metrics: [pesq, stoi, si_sdr]

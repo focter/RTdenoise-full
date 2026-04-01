@@ -1,0 +1,12 @@
+deepfilternet>=0.5.6
+sounddevice>=0.4.6
+numpy>=1.24.0
+scipy>=1.10.0
+torch>=2.0.0
+torchaudio>=2.0.0
+pesq>=0.0.4
+pystoi>=0.3.3
+librosa>=0.10.0
+tqdm>=4.65.0
+pyyaml>=6.0
+click>=8.1.3

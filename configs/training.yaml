@@ -1,0 +1,29 @@
+training:
+  model: deepfilter
+  epochs: 50
+  batch_size: 8          # RTX 3090 24GB 足够
+  learning_rate: 1.0e-4
+  sample_rate: 48000     # DeepFilterNet3 原生采样率
+  segment_length: 4.0    # 每个训练片段时长（秒）
+
+  data:
+    train_clean_dir: "data/voicebank/clean_trainset_28spk_wav"
+    train_noisy_dir: "data/voicebank/noisy_trainset_28spk_wav"
+    val_clean_dir: "data/voicebank/clean_testset_wav"
+    val_noisy_dir: "data/voicebank/noisy_testset_wav"
+    dns_dir: "data/dns"   # 可选：DNS Challenge补充数据
+
+  augmentation:
+    snr_range: [-5, 20]
+    noise_types: ["white", "pink", "babble", "music"]
+
+  # 调度器
+  scheduler: cosine
+  warmup_epochs: 3
+  min_lr: 1.0e-6
+
+  checkpoint_dir: "checkpoints"
+  log_dir: "logs"
+
+  # 早停
+  patience: 10          # val_loss 连续10 epoch不改善则停止
